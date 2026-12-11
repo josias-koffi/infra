@@ -1,14 +1,14 @@
 # Deploy workflow of an app repo — copy to .github/workflows/deploy.yml.
 # No rule lives here: which branch deploys which environment, and whether a push
 # deploys or only a manual run does, come from .deploy/manifest.yaml
-# (environments.<env>.branch / deploy: auto|manual|release). Guide: docs/guides/deploy-an-app.md
+# (environments.<env>.branch / deploy: auto|manual|tag). Guide: docs/guides/deploy-an-app.md
 #
-# Releases: the `release` job runs release-please on main (release.yml). With
-# `deploy: release` on production, merging the release PR deploys that release,
-# and infra records every deployed version (issue « Versions déployées »).
-# Needs release-please-config.json and .release-please-manifest.json
-# (templates/release-please-*.json in infra). No releases: delete the job and
-# the release_tag line.
+# Releases: the `release` job runs release-please on main (release.yml). Merging
+# the release PR pushes the tag vX.Y.Z; with `deploy: tag` on production, that
+# tag push runs this workflow again and deploys it. infra records every deployed
+# version (issue « Versions déployées »). Needs release-please-config.json,
+# .release-please-manifest.json (templates/release-please-*.json in infra) and
+# the RELEASE_TOKEN secret. No releases: delete the job and the `tags` trigger.
 #
 # The deploy itself runs in the infra repo (deploy-app.yml): this repo holds no
 # platform credential, only the token that starts it.
@@ -20,6 +20,8 @@ name: Deploy
 
 on:
   push:                 # every push asks the manifest; most end after ~10 s
+    branches: ["**"]
+    tags: ["v*"]        # version tags (release-please): deploy: tag
   workflow_dispatch:
     inputs:
       environment:
@@ -43,14 +45,14 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+    secrets:
+      RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}   # fine-grained, this repo: Contents + Pull requests write
 
   resolve:
-    needs: release
     uses: josias-koffi/infra/.github/workflows/resolve.yml@main
     with:
       environment: ${{ inputs.environment }}
       image_tag: ${{ inputs.image_tag }}
-      release_tag: ${{ needs.release.outputs.tag_name }}
 
   build:
     needs: resolve

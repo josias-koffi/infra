@@ -3,16 +3,18 @@
 # rule of their own.
 #
 #   environments.<env>.branch : the branch that deploys this environment
-#   environments.<env>.deploy : auto    — a push on the branch deploys (default)
-#                               manual  — only a manual run deploys
-#                               release — a push on the branch deploys only when
-#                                         it publishes a release (release.yml)
+#   environments.<env>.deploy : auto   — a push on the branch deploys (default)
+#                               manual — only a manual run deploys
+#                               tag    — a pushed version tag (vX.Y.Z, made by
+#                                        release-please) deploys; the tagged
+#                                        commit must be on the branch
 #
-# push              → the environment whose branch is pushed, if its deploy is
-#                     auto, or release with a release_tag (image tag = that tag)
+# push of a branch  → the environment of that branch, if its deploy is auto
+# push of a tag     → the environment in deploy: tag (image tag = the tag)
 # workflow_dispatch → inputs.environment, or the environment of the current
-#                     branch when empty; any deploy mode. The run must start
-#                     from that environment's branch.
+#                     ref when empty; any deploy mode. Started from the
+#                     environment's branch, or from a version tag for an
+#                     environment in deploy: tag (redeploy / roll back).
 name: Resolve (reusable)
 
 on:
@@ -22,10 +24,6 @@ on:
         type: string
         default: ""
       image_tag:
-        type: string
-        default: ""
-      release_tag:
-        description: Tag of the release this push just published (release.yml), empty if none
         type: string
         default: ""
       manifest:
@@ -43,7 +41,7 @@ on:
         description: "'true' when an image must be built (no image_tag given)"
         value: ${{ jobs.resolve.outputs.build }}
       version:
-        description: "What is deployed, for the record: the release tag, else the image tag"
+        description: "What is deployed, for the record: the version tag, else the image tag"
         value: ${{ jobs.resolve.outputs.version }}
       domains:
         description: "JSON object of the environment's domains (fromJSON(...).api)"
@@ -69,7 +67,7 @@ jobs:
           MANIFEST: ${{ inputs.manifest }}
           INPUT_ENV: ${{ inputs.environment }}
           INPUT_TAG: ${{ inputs.image_tag }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          REF_TYPE: ${{ github.ref_type }}
           EVENT: ${{ github.event_name }}
           BRANCH: ${{ github.ref_name }}
         run: |
@@ -79,7 +77,9 @@ jobs:
           envs = m["environments"]
           event, branch = os.environ["EVENT"], os.environ["BRANCH"]
           want, tag = os.environ["INPUT_ENV"], os.environ["INPUT_TAG"]
-          release = os.environ.get("RELEASE_TAG", "")
+          is_tag = os.environ.get("REF_TYPE") == "tag"
+          VERSION = re.compile(r"v\d+\.\d+\.\d+([-+][0-9A-Za-z.-]+)?")
+          tag_envs = [e for e, s in envs.items() if s.get("deploy") == "tag"]
           by_branch = [e for e, s in envs.items() if s.get("branch") == branch]
 
           def out(deploy, env="", reason="", image=None, build=None):
@@ -96,9 +96,23 @@ jobs:
                   f.write(f"version={image}\n")
               sys.exit(0)
 
-          for name, value in (("image_tag", tag), ("release_tag", release)):
-              if value and not re.fullmatch(r"[0-9a-f]{7,40}|[A-Za-z0-9._-]{1,128}", value):
-                  sys.exit(f"invalid {name} {value!r}")
+          if tag and not re.fullmatch(r"[0-9a-f]{7,40}|[A-Za-z0-9._-]{1,128}", tag):
+              sys.exit(f"invalid image_tag {tag!r}")
+
+          # A version tag: the environments in deploy: tag. The commit must be on
+          # their branch (checked again by deploy-app.yml in infra).
+          if is_tag:
+              if not VERSION.fullmatch(branch):
+                  out(False, reason=f"tag {branch}: not a version tag (vX.Y.Z)")
+              if event == "workflow_dispatch" and want and want not in tag_envs:
+                  sys.exit(f"{want} does not deploy from tags (deploy: tag): start the run from its branch")
+              env = want or (tag_envs[0] if tag_envs else "")
+              if not env:
+                  out(False, reason=f"tag {branch}: no environment deploys tags (deploy: tag)")
+              if event == "push":
+                  # A new release: build the tagged commit, image tagged with the version.
+                  out(True, env, f"tag {branch} → {env} (deploy: tag)", image=branch, build=True)
+              out(True, env, f"manual run from tag {branch} → {env}", image=tag or branch, build=False)
 
           if event == "workflow_dispatch":
               env = want or (by_branch[0] if by_branch else "")
@@ -112,12 +126,8 @@ jobs:
           for env in by_branch:
               if envs[env].get("deploy", "auto") == "auto":
                   out(True, env, f"push on {branch} → {env} (deploy: auto)")
-          for env in by_branch:
-              if envs[env].get("deploy") == "release" and release:
-                  # The release commit has no image yet: build it, tagged with the release.
-                  out(True, env, f"release {release} on {branch} → {env} (deploy: release)", image=release, build=True)
-          if any(envs[e].get("deploy") == "release" for e in by_branch):
-              out(False, reason=f"push on {branch}: no release published — {', '.join(by_branch)} deploys on the next release (merge the release PR)")
+          if any(envs[e].get("deploy") == "tag" for e in by_branch):
+              out(False, reason=f"push on {branch}: {', '.join(by_branch)} deploys from version tags (merge the release PR to tag one)")
           if by_branch:
               out(False, reason=f"push on {branch}: {', '.join(by_branch)} is deploy: manual — run the workflow by hand")
           out(False, reason=f"push on {branch}: no environment deploys from this branch")
