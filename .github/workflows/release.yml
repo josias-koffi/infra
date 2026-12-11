@@ -1,24 +1,22 @@
 # Reusable: release-please for an app repo. Every push on the release branch
 # (default main) opens or updates the release PR from the Conventional Commits;
-# merging that PR tags the commit, writes CHANGELOG.md and publishes the release.
-# On other branches it does nothing and its outputs are empty.
+# merging that PR tags the commit vX.Y.Z, writes CHANGELOG.md and publishes the
+# release. On other branches it does nothing and its outputs are empty.
 #
 #   release:
 #     uses: josias-koffi/infra/.github/workflows/release.yml@main
 #     permissions: { contents: write, pull-requests: write }
-#   resolve:
-#     needs: release
-#     uses: josias-koffi/infra/.github/workflows/resolve.yml@main
-#     with: { release_tag: "${{ needs.release.outputs.tag_name }}" }
+#     secrets: { RELEASE_TOKEN: "${{ secrets.RELEASE_TOKEN }}" }
 #
 # The app repo holds release-please-config.json and .release-please-manifest.json
-# (templates/release-please-config.json). With `deploy: release` on an
-# environment, the deploy workflow then deploys that tag (resolve.yml), and infra
-# records it (scripts/versions.py, issue « Versions déployées »).
+# (templates/release-please-*.json). The tag is what deploys: with `deploy: tag`
+# on production, the push of vX.Y.Z starts the deploy workflow (resolve.yml), and
+# infra records the version (scripts/versions.py, issue « Versions déployées »).
 #
-# A release PR opened with the default GITHUB_TOKEN starts no workflow (GitHub
-# rule): give RELEASE_TOKEN (fine-grained, Contents and Pull requests write on
-# the app repo) if the CI must run on it.
+# RELEASE_TOKEN is required for that: a tag pushed with the default GITHUB_TOKEN
+# starts no workflow (GitHub rule). Fine-grained token on the app repo only:
+# Contents and Pull requests read and write. It also lets the CI run on the
+# release PR.
 name: Release (reusable)
 
 on:
@@ -28,6 +26,10 @@ on:
         description: Branch that releases (the branch of the production environment)
         type: string
         default: main
+      tag_deploys:
+        description: The tag starts a deploy (warn when RELEASE_TOKEN is missing)
+        type: boolean
+        default: true
       config_file:
         type: string
         default: release-please-config.json
@@ -50,11 +52,15 @@ on:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      HAS_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
     outputs:
       release_created: ${{ steps.rp.outputs.release_created == 'true' }}
       tag_name: ${{ steps.rp.outputs.release_created == 'true' && steps.rp.outputs.tag_name || '' }}
       version: ${{ steps.rp.outputs.release_created == 'true' && steps.rp.outputs.version || '' }}
     steps:
+      - if: github.event_name == 'push' && github.ref_name == inputs.branch && inputs.tag_deploys && env.HAS_TOKEN != 'true'
+        run: echo "::warning title=Release::RELEASE_TOKEN is not set — the tag of the next release will not start the deploy (GitHub ignores pushes made with GITHUB_TOKEN)"
       - id: rp
         if: github.event_name == 'push' && github.ref_name == inputs.branch
         uses: googleapis/release-please-action@v5

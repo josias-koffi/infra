@@ -247,7 +247,7 @@ environments:
   production:
     branch: main                       # branche de cet environnement
     deploy: manual                     # auto (défaut) : un push sur la branche déploie ; manual : seulement un lancement manuel ;
-                                       # release : seulement quand le push publie une release (release-please)
+                                       # tag : un tag de version vX.Y.Z (release-please) dont le commit est sur la branche
     volumePrefix: myapp                # défaut : <name>-<env>
     externalVolumes: true              # mode compose
     domains: { web: app.example.com, api: api.example.com }

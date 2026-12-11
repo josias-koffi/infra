@@ -142,7 +142,9 @@ environments:
 |---|---|
 | push sur la `branch` d'un environnement en `deploy: auto` | build, puis déploiement de cet environnement |
 | push sur la `branch` d'un environnement en `deploy: manual` | rien (le run s'arrête après `resolve` avec une notice) |
-| push sur la `branch` d'un environnement en `deploy: release` | rien, sauf si ce push publie une release (fusion de la PR de release) : build de l'image taguée `vX.Y.Z`, puis déploiement |
+| push sur la `branch` d'un environnement en `deploy: tag` | rien |
+| push d'un tag `vX.Y.Z` (release-please) | build de l'image taguée `vX.Y.Z`, puis déploiement de l'environnement en `deploy: tag` (le commit doit être sur sa `branch`) |
+| *Run workflow* lancé **depuis un tag** `vX.Y.Z` | redéploie l'image de ce tag sur l'environnement en `deploy: tag` (retour arrière) |
 | push sur une autre branche | rien |
 | *Actions → Deploy → Run workflow*, lancé **depuis la branche de l'environnement** | déploiement de cet environnement (`environment` vide = celui de la branche) |
 | idem avec `image_tag` | redéploie un tag existant : **promotion** du tag validé en staging, ou **rollback** |
@@ -155,8 +157,8 @@ de branche sur l'environnement `production` et un reviewer obligatoire.
 Mettre en prod ce qui tourne en staging : merge `develop` → `main`, puis
 *Run workflow* sur `main` avec `image_tag` = le tag du staging.
 
-Avec `deploy: release` (voir [Releases et versions](#releases-et-versions)),
-c'est la PR de release qui met en prod.
+Avec `deploy: tag` (voir [Releases et versions](#releases-et-versions)),
+c'est le tag de version, posé en fusionnant la PR de release, qui met en prod.
 
 Déroulement du déploiement (`deploy-app.yml` dans infra, `scripts/deploy-app.sh`) :
 
@@ -183,32 +185,35 @@ make app-plan MANIFEST=../mon-app/.deploy/manifest.yaml ENV=staging
 
 Chaque app peut numéroter ses versions avec
 [release-please](https://github.com/googleapis/release-please), à partir de
-ses Conventional Commits, et laisser la release déclencher la production :
+ses Conventional Commits, et laisser le **tag** de version déclencher la
+production :
 
 ```yaml
 environments:
   staging:    { branch: develop }                  # chaque push sur develop : staging
-  production: { branch: main, deploy: release }    # chaque release publiée sur main : production
+  production: { branch: main, deploy: tag }        # chaque tag vX.Y.Z d'un commit de main : production
 ```
 
 1. Dans le repo de l'app : `release-please-config.json` et
    `.release-please-manifest.json` (copier
    [`templates/release-please-config.json`](../../templates/release-please-config.json)
    et [`templates/release-please-manifest.json`](../../templates/release-please-manifest.json)),
-   et le job `release` du [template](../../templates/app-deploy.yml), qui
-   appelle [`release.yml`](../../.github/workflows/release.yml).
+   le job `release` et le déclencheur `tags: ["v*"]` du
+   [template](../../templates/app-deploy.yml) (le job appelle
+   [`release.yml`](../../.github/workflows/release.yml)), et le secret
+   `RELEASE_TOKEN` (fine-grained, sur ce seul repo : *Contents* et *Pull
+   requests* en écriture). Sans lui, GitHub ignore le tag poussé par
+   release-please et rien ne se déploie.
 2. Le travail se fusionne sur `develop` (staging), puis une PR `develop` →
    `main`.
 3. Chaque push sur `main` met à jour la **PR de release** (version suivante,
-   `CHANGELOG.md`). La fusionner tague `vX.Y.Z`, publie la release GitHub,
-   construit l'image taguée `vX.Y.Z` et la déploie en production.
-4. Retour arrière : *Run workflow* sur `main` avec `image_tag` = une release
-   précédente (`v1.3.0`).
-
-Une PR de release ouverte avec le `GITHUB_TOKEN` ne lance pas la CI (règle de
-GitHub) : pour qu'elle tourne, donne au job `release` un secret
-`RELEASE_TOKEN` (fine-grained, *Contents* et *Pull requests* en écriture sur
-le repo de l'app).
+   `CHANGELOG.md`). La fusionner pose le tag `vX.Y.Z` et publie la release
+   GitHub.
+4. Le push du tag relance le workflow : build de l'image taguée `vX.Y.Z`,
+   puis déploiement en production. Un tag `vX.Y.Z` posé à la main fait de
+   même, tant que son commit est sur `main`.
+5. Retour arrière : *Run workflow* lancé depuis le tag d'une release
+   précédente (`v1.3.0`), qui redéploie son image sans reconstruire.
 
 **Ce qui tourne où.** Après chaque déploiement réussi, `deploy-app.yml`
 enregistre la version (`scripts/versions.py record`) dans

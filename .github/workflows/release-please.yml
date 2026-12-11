@@ -18,3 +18,5 @@ concurrency:
 jobs:
   release:
     uses: ./.github/workflows/release.yml
+    with:
+      tag_deploys: false   # infra deploys nothing from its tags: GITHUB_TOKEN is enough

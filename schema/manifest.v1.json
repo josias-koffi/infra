@@ -439,10 +439,10 @@
             "enum": [
               "auto",
               "manual",
-              "release"
+              "tag"
             ],
             "default": "auto",
-            "description": "auto: a push on `branch` deploys. manual: only a manual run (workflow_dispatch) deploys. release: a push on `branch` deploys only when it publishes a release (release-please, workflow release.yml), with the release tag as image tag."
+            "description": "auto: a push on `branch` deploys. manual: only a manual run (workflow_dispatch) deploys. tag: a pushed version tag (vX.Y.Z, made by release-please) whose commit is on `branch` deploys, with the tag as image tag."
           }
         }
       }
