@@ -43,7 +43,7 @@ que le déclencher avec `INFRA_DEPLOY_TOKEN`.
 
 ```
 push / run ─▶ resolve.yml (réutilisable) : manifest → déployer ? où ? quel tag ?
-           │     (environments.<env>.branch, deploy: auto|manual)
+           │     (environments.<env>.branch, deploy: auto|manual|release)
            ├▶ build des images (repo de l'app, tag = SHA court), si demandé
            └▶ dispatch-deploy.yml (réutilisable) ─▶ deploy-app.yml (ce repo, ses secrets)
                   1. resolve      : environnement reçu, commit sur la branche de l'env

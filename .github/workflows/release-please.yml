@@ -1,0 +1,20 @@
+# Versions of infra itself: release-please on main (release.yml, the same
+# workflow the app repos call). Merging the release PR tags vX.Y.Z and writes
+# CHANGELOG.md. App repos keep calling @main; a tag lets one pin a version.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release:
+    uses: ./.github/workflows/release.yml

@@ -4,7 +4,7 @@
 #   deploy:
 #     needs: [resolve, build]
 #     uses: josias-koffi/infra/.github/workflows/dispatch-deploy.yml@main
-#     with: { environment: …, image_tag: …, plan_only: … }
+#     with: { environment: …, image_tag: …, version: …, plan_only: … }
 #     secrets: { INFRA_DEPLOY_TOKEN: "${{ secrets.INFRA_DEPLOY_TOKEN }}" }
 #
 # INFRA_DEPLOY_TOKEN: fine-grained token, Actions read and write on the infra
@@ -20,6 +20,10 @@ on:
       image_tag:
         type: string
         required: true
+      version:
+        description: What is deployed, for the record (resolve.yml output version)
+        type: string
+        default: ""
       plan_only:
         type: boolean
         default: false
@@ -46,6 +50,7 @@ jobs:
           INFRA: ${{ inputs.infra_repository }}
           ENVIRONMENT: ${{ inputs.environment }}
           IMAGE_TAG: ${{ inputs.image_tag }}
+          VERSION: ${{ inputs.version || inputs.image_tag }}
           PLAN_ONLY: ${{ inputs.plan_only }}
           MANIFEST: ${{ inputs.manifest }}
         run: |
@@ -53,7 +58,7 @@ jobs:
           request_id="${GITHUB_REPOSITORY#*/}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           gh workflow run deploy-app.yml -R "$INFRA" \
             -f repository="$GITHUB_REPOSITORY" -f ref="$GITHUB_SHA" \
-            -f environment="$ENVIRONMENT" -f image_tag="$IMAGE_TAG" \
+            -f environment="$ENVIRONMENT" -f image_tag="$IMAGE_TAG" -f version="$VERSION" \
             -f plan_only="$PLAN_ONLY" -f manifest="$MANIFEST" -f request_id="$request_id"
           # The run carries request_id in its title (run-name of deploy-app.yml).
           run_id=""
