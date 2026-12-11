@@ -10,7 +10,7 @@
 # A manifest can never ask for a platform credential: validate-manifest.py
 # refuses those names.
 name: Deploy app
-run-name: "deploy ${{ inputs.repository }} ${{ inputs.environment }} @ ${{ inputs.image_tag }}${{ inputs.plan_only && ' (plan)' || '' }} [${{ inputs.request_id }}]"
+run-name: "deploy ${{ inputs.repository }} ${{ inputs.environment }} @ ${{ inputs.version || inputs.image_tag }}${{ inputs.plan_only && ' (plan)' || '' }} [${{ inputs.request_id }}]"
 
 on:
   workflow_dispatch:
@@ -27,6 +27,9 @@ on:
       image_tag:
         description: Image tag to deploy
         required: true
+      version:
+        description: What is deployed, for the record (release tag; empty = the image tag)
+        default: ""
       plan_only:
         description: Only show the plan
         type: boolean
@@ -99,6 +102,9 @@ jobs:
     needs: resolve
     runs-on: ubuntu-latest
     environment: ${{ needs.resolve.outputs.app }}-${{ inputs.environment }}
+    permissions:
+      contents: read
+      issues: write     # the « Versions déployées » issue (scripts/versions.py)
     concurrency:
       group: deploy-${{ needs.resolve.outputs.app }}-${{ inputs.environment }}
       cancel-in-progress: false
@@ -147,3 +153,28 @@ jobs:
           infra/scripts/deploy-app.sh "app/${{ inputs.manifest }}" \
             "${{ inputs.environment }}" "${{ inputs.image_tag }}" \
             "${{ inputs.plan_only && 'plan' || 'apply' }}"
+      # What runs where, for every app: deployments/<app>/<env>.json in the state
+      # bucket, and the issue « Versions déployées » of this repo. A failure here
+      # never fails a deploy that went through.
+      - name: Record the deployed version
+        if: ${{ !inputs.plan_only }}
+        continue-on-error: true
+        env:
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          AWS_ENDPOINT_URL_S3: ${{ secrets.R2_ENDPOINT }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APP: ${{ needs.resolve.outputs.app }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          REPOSITORY: ${{ inputs.repository }}
+          REF: ${{ inputs.ref }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          VERSION: ${{ inputs.version || inputs.image_tag }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          infra/scripts/versions.py record --app "$APP" --env "$ENVIRONMENT" \
+            --repository "$REPOSITORY" --ref "$REF" --image-tag "$IMAGE_TAG" \
+            --version "$VERSION" --run-url "$RUN_URL"
+          infra/scripts/versions.py publish --summary "$GITHUB_STEP_SUMMARY"

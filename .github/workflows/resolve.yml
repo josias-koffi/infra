@@ -3,10 +3,13 @@
 # rule of their own.
 #
 #   environments.<env>.branch : the branch that deploys this environment
-#   environments.<env>.deploy : auto   — a push on the branch deploys (default)
-#                               manual — only a manual run deploys
+#   environments.<env>.deploy : auto    — a push on the branch deploys (default)
+#                               manual  — only a manual run deploys
+#                               release — a push on the branch deploys only when
+#                                         it publishes a release (release.yml)
 #
-# push              → the environment whose branch is pushed, if its deploy is auto
+# push              → the environment whose branch is pushed, if its deploy is
+#                     auto, or release with a release_tag (image tag = that tag)
 # workflow_dispatch → inputs.environment, or the environment of the current
 #                     branch when empty; any deploy mode. The run must start
 #                     from that environment's branch.
@@ -19,6 +22,10 @@ on:
         type: string
         default: ""
       image_tag:
+        type: string
+        default: ""
+      release_tag:
+        description: Tag of the release this push just published (release.yml), empty if none
         type: string
         default: ""
       manifest:
@@ -35,6 +42,9 @@ on:
       build:
         description: "'true' when an image must be built (no image_tag given)"
         value: ${{ jobs.resolve.outputs.build }}
+      version:
+        description: "What is deployed, for the record: the release tag, else the image tag"
+        value: ${{ jobs.resolve.outputs.version }}
       domains:
         description: "JSON object of the environment's domains (fromJSON(...).api)"
         value: ${{ jobs.resolve.outputs.domains }}
@@ -47,6 +57,7 @@ jobs:
       environment: ${{ steps.r.outputs.environment }}
       image_tag: ${{ steps.r.outputs.image_tag }}
       build: ${{ steps.r.outputs.build }}
+      version: ${{ steps.r.outputs.version }}
       domains: ${{ steps.r.outputs.domains }}
     steps:
       - uses: actions/checkout@v4
@@ -58,6 +69,7 @@ jobs:
           MANIFEST: ${{ inputs.manifest }}
           INPUT_ENV: ${{ inputs.environment }}
           INPUT_TAG: ${{ inputs.image_tag }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
           EVENT: ${{ github.event_name }}
           BRANCH: ${{ github.ref_name }}
         run: |
@@ -67,21 +79,26 @@ jobs:
           envs = m["environments"]
           event, branch = os.environ["EVENT"], os.environ["BRANCH"]
           want, tag = os.environ["INPUT_ENV"], os.environ["INPUT_TAG"]
+          release = os.environ.get("RELEASE_TAG", "")
           by_branch = [e for e, s in envs.items() if s.get("branch") == branch]
 
-          def out(deploy, env="", reason=""):
+          def out(deploy, env="", reason="", image=None, build=None):
               import json
               print(f"::notice title=Deploy::{reason}")
+              image = image or tag or os.environ.get("GITHUB_SHA", "")[:7]
+              build = (deploy and not tag) if build is None else build
               with open(os.environ["GITHUB_OUTPUT"], "a") as f:
                   f.write(f"domains={json.dumps(envs.get(env, {}).get('domains', {}))}\n")
                   f.write(f"deploy={'true' if deploy else 'false'}\n")
                   f.write(f"environment={env}\n")
-                  f.write(f"image_tag={tag or os.environ.get('GITHUB_SHA', '')[:7]}\n")
-                  f.write(f"build={'true' if deploy and not tag else 'false'}\n")
+                  f.write(f"image_tag={image}\n")
+                  f.write(f"build={'true' if build else 'false'}\n")
+                  f.write(f"version={image}\n")
               sys.exit(0)
 
-          if tag and not re.fullmatch(r"[0-9a-f]{7,40}|[A-Za-z0-9._-]{1,128}", tag):
-              sys.exit(f"invalid image_tag {tag!r}")
+          for name, value in (("image_tag", tag), ("release_tag", release)):
+              if value and not re.fullmatch(r"[0-9a-f]{7,40}|[A-Za-z0-9._-]{1,128}", value):
+                  sys.exit(f"invalid {name} {value!r}")
 
           if event == "workflow_dispatch":
               env = want or (by_branch[0] if by_branch else "")
@@ -95,6 +112,12 @@ jobs:
           for env in by_branch:
               if envs[env].get("deploy", "auto") == "auto":
                   out(True, env, f"push on {branch} → {env} (deploy: auto)")
+          for env in by_branch:
+              if envs[env].get("deploy") == "release" and release:
+                  # The release commit has no image yet: build it, tagged with the release.
+                  out(True, env, f"release {release} on {branch} → {env} (deploy: release)", image=release, build=True)
+          if any(envs[e].get("deploy") == "release" for e in by_branch):
+              out(False, reason=f"push on {branch}: no release published — {', '.join(by_branch)} deploys on the next release (merge the release PR)")
           if by_branch:
               out(False, reason=f"push on {branch}: {', '.join(by_branch)} is deploy: manual — run the workflow by hand")
           out(False, reason=f"push on {branch}: no environment deploys from this branch")

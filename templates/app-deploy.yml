@@ -1,7 +1,14 @@
 # Deploy workflow of an app repo — copy to .github/workflows/deploy.yml.
 # No rule lives here: which branch deploys which environment, and whether a push
 # deploys or only a manual run does, come from .deploy/manifest.yaml
-# (environments.<env>.branch / deploy: auto|manual). Guide: docs/guides/deploy-an-app.md
+# (environments.<env>.branch / deploy: auto|manual|release). Guide: docs/guides/deploy-an-app.md
+#
+# Releases: the `release` job runs release-please on main (release.yml). With
+# `deploy: release` on production, merging the release PR deploys that release,
+# and infra records every deployed version (issue « Versions déployées »).
+# Needs release-please-config.json and .release-please-manifest.json
+# (templates/release-please-*.json in infra). No releases: delete the job and
+# the release_tag line.
 #
 # The deploy itself runs in the infra repo (deploy-app.yml): this repo holds no
 # platform credential, only the token that starts it.
@@ -31,11 +38,19 @@ permissions:
   packages: write
 
 jobs:
+  release:
+    uses: josias-koffi/infra/.github/workflows/release.yml@main
+    permissions:
+      contents: write
+      pull-requests: write
+
   resolve:
+    needs: release
     uses: josias-koffi/infra/.github/workflows/resolve.yml@main
     with:
       environment: ${{ inputs.environment }}
       image_tag: ${{ inputs.image_tag }}
+      release_tag: ${{ needs.release.outputs.tag_name }}
 
   build:
     needs: resolve
@@ -61,6 +76,7 @@ jobs:
     with:
       environment: ${{ needs.resolve.outputs.environment }}
       image_tag: ${{ needs.resolve.outputs.image_tag }}
+      version: ${{ needs.resolve.outputs.version }}
       plan_only: ${{ inputs.plan_only == true }}
     secrets:
       INFRA_DEPLOY_TOKEN: ${{ secrets.INFRA_DEPLOY_TOKEN }}

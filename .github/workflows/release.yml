@@ -1,0 +1,65 @@
+# Reusable: release-please for an app repo. Every push on the release branch
+# (default main) opens or updates the release PR from the Conventional Commits;
+# merging that PR tags the commit, writes CHANGELOG.md and publishes the release.
+# On other branches it does nothing and its outputs are empty.
+#
+#   release:
+#     uses: josias-koffi/infra/.github/workflows/release.yml@main
+#     permissions: { contents: write, pull-requests: write }
+#   resolve:
+#     needs: release
+#     uses: josias-koffi/infra/.github/workflows/resolve.yml@main
+#     with: { release_tag: "${{ needs.release.outputs.tag_name }}" }
+#
+# The app repo holds release-please-config.json and .release-please-manifest.json
+# (templates/release-please-config.json). With `deploy: release` on an
+# environment, the deploy workflow then deploys that tag (resolve.yml), and infra
+# records it (scripts/versions.py, issue « Versions déployées »).
+#
+# A release PR opened with the default GITHUB_TOKEN starts no workflow (GitHub
+# rule): give RELEASE_TOKEN (fine-grained, Contents and Pull requests write on
+# the app repo) if the CI must run on it.
+name: Release (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      branch:
+        description: Branch that releases (the branch of the production environment)
+        type: string
+        default: main
+      config_file:
+        type: string
+        default: release-please-config.json
+      manifest_file:
+        type: string
+        default: .release-please-manifest.json
+    secrets:
+      RELEASE_TOKEN:
+        required: false
+    outputs:
+      release_created:
+        description: "'true' when this push published a release"
+        value: ${{ jobs.release.outputs.release_created }}
+      tag_name:
+        description: Tag of the release this push published (vX.Y.Z), empty otherwise
+        value: ${{ jobs.release.outputs.tag_name }}
+      version:
+        value: ${{ jobs.release.outputs.version }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created == 'true' }}
+      tag_name: ${{ steps.rp.outputs.release_created == 'true' && steps.rp.outputs.tag_name || '' }}
+      version: ${{ steps.rp.outputs.release_created == 'true' && steps.rp.outputs.version || '' }}
+    steps:
+      - id: rp
+        if: github.event_name == 'push' && github.ref_name == inputs.branch
+        uses: googleapis/release-please-action@v5
+        with:
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+          target-branch: ${{ inputs.branch }}
+          config-file: ${{ inputs.config_file }}
+          manifest-file: ${{ inputs.manifest_file }}

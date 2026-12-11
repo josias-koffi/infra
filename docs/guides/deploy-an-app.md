@@ -142,6 +142,7 @@ environments:
 |---|---|
 | push sur la `branch` d'un environnement en `deploy: auto` | build, puis déploiement de cet environnement |
 | push sur la `branch` d'un environnement en `deploy: manual` | rien (le run s'arrête après `resolve` avec une notice) |
+| push sur la `branch` d'un environnement en `deploy: release` | rien, sauf si ce push publie une release (fusion de la PR de release) : build de l'image taguée `vX.Y.Z`, puis déploiement |
 | push sur une autre branche | rien |
 | *Actions → Deploy → Run workflow*, lancé **depuis la branche de l'environnement** | déploiement de cet environnement (`environment` vide = celui de la branche) |
 | idem avec `image_tag` | redéploie un tag existant : **promotion** du tag validé en staging, ou **rollback** |
@@ -153,6 +154,9 @@ de branche sur l'environnement `production` et un reviewer obligatoire.
 
 Mettre en prod ce qui tourne en staging : merge `develop` → `main`, puis
 *Run workflow* sur `main` avec `image_tag` = le tag du staging.
+
+Avec `deploy: release` (voir [Releases et versions](#releases-et-versions)),
+c'est la PR de release qui met en prod.
 
 Déroulement du déploiement (`deploy-app.yml` dans infra, `scripts/deploy-app.sh`) :
 
@@ -174,6 +178,48 @@ Pour planifier depuis ton poste, sans rien appliquer :
 cd <chemin>/infra
 make app-plan MANIFEST=../mon-app/.deploy/manifest.yaml ENV=staging
 ```
+
+## Releases et versions
+
+Chaque app peut numéroter ses versions avec
+[release-please](https://github.com/googleapis/release-please), à partir de
+ses Conventional Commits, et laisser la release déclencher la production :
+
+```yaml
+environments:
+  staging:    { branch: develop }                  # chaque push sur develop : staging
+  production: { branch: main, deploy: release }    # chaque release publiée sur main : production
+```
+
+1. Dans le repo de l'app : `release-please-config.json` et
+   `.release-please-manifest.json` (copier
+   [`templates/release-please-config.json`](../../templates/release-please-config.json)
+   et [`templates/release-please-manifest.json`](../../templates/release-please-manifest.json)),
+   et le job `release` du [template](../../templates/app-deploy.yml), qui
+   appelle [`release.yml`](../../.github/workflows/release.yml).
+2. Le travail se fusionne sur `develop` (staging), puis une PR `develop` →
+   `main`.
+3. Chaque push sur `main` met à jour la **PR de release** (version suivante,
+   `CHANGELOG.md`). La fusionner tague `vX.Y.Z`, publie la release GitHub,
+   construit l'image taguée `vX.Y.Z` et la déploie en production.
+4. Retour arrière : *Run workflow* sur `main` avec `image_tag` = une release
+   précédente (`v1.3.0`).
+
+Une PR de release ouverte avec le `GITHUB_TOKEN` ne lance pas la CI (règle de
+GitHub) : pour qu'elle tourne, donne au job `release` un secret
+`RELEASE_TOKEN` (fine-grained, *Contents* et *Pull requests* en écriture sur
+le repo de l'app).
+
+**Ce qui tourne où.** Après chaque déploiement réussi, `deploy-app.yml`
+enregistre la version (`scripts/versions.py record`) dans
+`deployments/<app>/<env>.json` du bucket de state, avec les 20 précédentes,
+puis réécrit l'issue **« Versions déployées »** de ce repo (label `versions`) :
+une ligne par app et par environnement, avec la release (ou le SHA de l'image),
+le commit, la date et le run. Le workflow *Versions* la régénère à la demande ;
+en local : `scripts/versions.py show`.
+
+infra elle-même suit le même modèle : release-please sur `main`
+(`.github/workflows/release-please.yml`), tags `vX.Y.Z` et `CHANGELOG.md`.
 
 ## DNS
 

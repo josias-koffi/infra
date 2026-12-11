@@ -246,7 +246,8 @@ compose supprimé. Les volumes du fichier doivent être nommés
 environments:
   production:
     branch: main                       # branche de cet environnement
-    deploy: manual                     # auto (défaut) : un push sur la branche déploie ; manual : seulement un lancement manuel
+    deploy: manual                     # auto (défaut) : un push sur la branche déploie ; manual : seulement un lancement manuel ;
+                                       # release : seulement quand le push publie une release (release-please)
     volumePrefix: myapp                # défaut : <name>-<env>
     externalVolumes: true              # mode compose
     domains: { web: app.example.com, api: api.example.com }
