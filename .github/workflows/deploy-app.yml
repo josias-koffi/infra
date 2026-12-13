@@ -9,6 +9,7 @@
 #   environment <app>-<env>    the secrets a human types for that app (scripts/init-app-env.sh)
 # A manifest can never ask for a platform credential: validate-manifest.py
 # refuses those names.
+#trigger
 name: Deploy app
 run-name: "deploy ${{ inputs.repository }} ${{ inputs.environment }} @ ${{ inputs.version || inputs.image_tag }}${{ inputs.plan_only && ' (plan)' || '' }} [${{ inputs.request_id }}]"
 
