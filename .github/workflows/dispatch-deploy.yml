@@ -56,20 +56,31 @@ jobs:
         run: |
           set -euo pipefail
           request_id="${GITHUB_REPOSITORY#*/}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh workflow run deploy-app.yml -R "$INFRA" \
+          out=$(gh workflow run deploy-app.yml -R "$INFRA" \
             -f repository="$GITHUB_REPOSITORY" -f ref="$GITHUB_SHA" \
             -f environment="$ENVIRONMENT" -f image_tag="$IMAGE_TAG" -f version="$VERSION" \
-            -f plan_only="$PLAN_ONLY" -f manifest="$MANIFEST" -f request_id="$request_id"
-          # The run carries request_id in its title (run-name of deploy-app.yml).
-          run_id=""
+            -f plan_only="$PLAN_ONLY" -f manifest="$MANIFEST" -f request_id="$request_id" 2>&1)
+          echo "$out"
+          # Recent gh prints the URL of the run it started; otherwise the run is
+          # found by request_id, which deploy-app.yml puts in its title (run-name).
+          run_id=$(grep -oE "/actions/runs/[0-9]+" <<<"$out" | grep -oE "[0-9]+$" | head -1 || true)
           for _ in $(seq 1 30); do
+            [ -n "$run_id" ] && break
             run_id=$(gh run list -R "$INFRA" -w deploy-app.yml -e workflow_dispatch -L 30 \
               --json databaseId,displayTitle \
               --jq "map(select(.displayTitle | contains(\"[$request_id]\")))[0].databaseId // empty")
-            [ -n "$run_id" ] && break
-            sleep 5
+            [ -n "$run_id" ] || sleep 5
           done
-          [ -n "$run_id" ] || { echo "The deploy run did not start in $INFRA"; exit 1; }
-          echo "Deploy run: https://github.com/$INFRA/actions/runs/$run_id"
-          echo "[Deploy run in $INFRA](https://github.com/$INFRA/actions/runs/$run_id)" >> "$GITHUB_STEP_SUMMARY"
+          [ -n "$run_id" ] || { echo "::error::The deploy run did not start in $INFRA"; exit 1; }
+          url="https://github.com/$INFRA/actions/runs/$run_id"
+          echo "Deploy run: $url"
+          echo "[Deploy run in $INFRA]($url)" >> "$GITHUB_STEP_SUMMARY"
+          # A run GitHub holds for approval never starts its jobs (its title then
+          # stays the workflow name): say so instead of waiting for nothing.
+          sleep 10
+          conclusion=$(gh api "repos/$INFRA/actions/runs/$run_id" --jq '.conclusion // empty')
+          if [ "$conclusion" = action_required ]; then
+            echo "::error::The deploy run in $INFRA is waiting for approval and will not start: $url. Likely cause: deploy-app.yml was last changed by a commit from an account that is not a collaborator of $INFRA. Approve the run there, or have a collaborator commit the workflow file."
+            exit 1
+          fi
           gh run watch "$run_id" -R "$INFRA" --interval 15 --exit-status
