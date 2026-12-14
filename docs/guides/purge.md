@@ -4,7 +4,7 @@
 
 | Quoi | Où | Quand |
 |---|---|---|
-| Images inutilisées de plus de 7 jours, cache de build (les conteneurs arrêtés sont conservés) | chaque serveur : `docker-housekeeping.timer` (rôle Ansible `housekeeping`) | tous les jours à 4h30 |
+| Images inutilisées de plus de 48 heures, cache de build (les conteneurs arrêtés sont conservés) | chaque serveur : `docker-housekeeping.timer` (rôle Ansible `housekeeping`) | tous les jours à 4h30 |
 | Images inutilisées, cache de build | serveur du panel : nettoyage Docker de Dokploy (`enable_docker_cleanup`) ; serveurs distants : `enable_docker_cleanup` du `dokploy_server` | tous les jours |
 | Log d'accès de Traefik | `log_cleanup_cron` de Dokploy | tous les jours |
 | Journal système | `SystemMaxUse=500M` | en continu |
