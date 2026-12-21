@@ -1,0 +1,15 @@
+# Test fixture: the databases of koklo-dev/koklo (KO-309), as its .deploy/manifest.yaml declares
+# them (services mode, two Postgres, no `backups:` block: the defaults must apply).
+# Trimmed to what the backup assertions need; no secret value in here.
+apiVersion: deploy/v1
+name: koklo
+server: vps20
+generate: [BETTER_AUTH_SECRET]
+apps:
+  api: { image: ghcr.io/koklo-dev/koklo/koklo-api, port: 4000, domain: app, uses: [core], resources: { cpus: 1, memory: 1g } }
+databases:
+  core: { type: postgres, version: 17-alpine, database: koklo, user: koklo, envPrefix: DATABASE }
+  db: { type: postgres, version: 17-alpine, database: koklo, user: koklo, envPrefix: LEGACY_DATABASE }
+environments:
+  staging:    { branch: develop, domains: { app: app-staging.koklo.dev } }
+  production: { branch: main, deploy: tag, domains: { app: app.koklo.dev } }
