@@ -75,6 +75,8 @@ rétention : restaure depuis là en attendant, puis supprime ces buckets.
 
 ## Restaurer une base
 
+Pas à pas, testable, pour Koklo sur staging : [restore-a-database-backup.md](restore-a-database-backup.md).
+
 **Depuis le panel** : ouvre le service de base (mode services) ou le compose,
 onglet *Backups*, puis *Restore* sur une sauvegarde.
 

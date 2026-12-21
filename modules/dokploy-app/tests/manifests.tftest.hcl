@@ -259,3 +259,45 @@ run "bucket_addon" {
     error_message = "a component that does not use the bucket gets none of its keys"
   }
 }
+
+# KO-309: Koklo's two Postgres are backed up every day, off the server, with no
+# `backups:` block in its manifest (the defaults are the contract).
+run "koklo_production_database_backups" {
+  command = apply
+  module { source = "./tests/harness" }
+  variables {
+    manifest_path = "./tests/fixtures/koklo.yaml"
+    environment   = "production"
+  }
+
+  assert {
+    condition     = jsonencode(sort(keys(output.backup_inventory.databases))) == jsonencode(["core", "db"])
+    error_message = "both Koklo databases (core, legacy db) are in the backup inventory"
+  }
+  assert {
+    condition     = output.backup_inventory.databases.core.cron == "0 3 * * *" && output.backup_inventory.databases.core.prefix == "db/koklo/production/core/" && output.backup_inventory.databases.core.image == "postgres:17-alpine"
+    error_message = "core: daily at 03:00, own prefix, restored with the same major version"
+  }
+  assert {
+    condition     = output.backup_inventory.keep == 35
+    error_message = "production keeps 35 daily dumps"
+  }
+}
+
+run "koklo_staging_database_backups" {
+  command = apply
+  module { source = "./tests/harness" }
+  variables {
+    manifest_path = "./tests/fixtures/koklo.yaml"
+    environment   = "staging"
+  }
+
+  assert {
+    condition     = output.backup_inventory.databases.core.prefix == "db/koklo/staging/core/" && output.backup_inventory.databases.core.cron == "0 3 * * *"
+    error_message = "staging dumps (the restore test source) live under db/koklo/staging/core/"
+  }
+  assert {
+    condition     = output.backup_inventory.keep == 7
+    error_message = "staging keeps 7 dumps"
+  }
+}

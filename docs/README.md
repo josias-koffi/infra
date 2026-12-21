@@ -14,6 +14,7 @@
 |---|---|
 | [Déployer une app](guides/deploy-an-app.md) | manifest, workflow, secrets, rollback |
 | [Ajouter un serveur](guides/add-a-server.md) | serveurs distants Dokploy |
+| [Restaurer la base de Koklo (staging)](guides/restore-a-database-backup.md) | runbook pas à pas, vérifications, journal des tests de restauration |
 | [Sauvegardes et restauration](guides/backups-and-restore.md) | ce qui est sauvegardé, restaurer une base ou un volume, reconstruire un serveur |
 | [Purge](guides/purge.md) | nettoyage automatique, suppression d'un service ou d'un environnement |
 
