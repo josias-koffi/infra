@@ -22,7 +22,7 @@ secrets ou de variables selon la colonne *GitHub*.
 | `SEARCH_CONSOLE_OWNERS` | variable | avec `searchConsole` | comptes Google rendus propriétaires des propriétés Search Console de `zones/zones.yaml`, séparés par des virgules. Le service account (`GOOGLE_SERVICE_ACCOUNT_JSON`) n'a besoin d'aucun droit préalable : il vérifie lui-même le domaine par DNS. API *Site Verification* et *Search Console* à activer sur son projet |
 | `ZONES_ENABLED` | variable | non | active le workflow `zones.yml` (à poser une fois `CF_*` et `RESEND_ADMIN_API_KEY` en place) |
 | `DEPLOY_APP_CLIENT_ID` / `DEPLOY_APP_PRIVATE_KEY` | variable / secret | oui pour déployer | GitHub App qui lit les repos d'apps (`deploy-app.yml`, `purge-env.yml`), quel que soit le compte qui les possède. Permission *Contents: Read* seule, sans webhook, installable sur « Any account » et installée sur chaque compte propriétaire d'un repo d'app. Chaque déploiement en tire un jeton d'une heure limité au repo déployé : rien n'expire. Voir [GitHub App de déploiement](../guides/deploy-github-app.md) |
-| `INFRA_DEPLOY_TOKEN` | — (`.env` seulement) | oui pour brancher une app | token fine-grained *Actions: Read and write* sur ce repo seul ; `scripts/onboard-app.sh` le copie dans chaque repo d'app |
+| `INFRA_DEPLOY_TOKEN` | secret | oui pour brancher une app | token fine-grained *Actions: Read and write* sur ce repo seul ; le workflow `onboard-app.yml` le copie dans chaque repo d'app |
 | `GHCR_USERNAME` / `GHCR_TOKEN` | variable / secret | non | identifiants pour tirer des images privées |
 | `NODE_SSH_PUBLIC_KEY` / `NODE_SSH_PRIVATE_KEY` | variable / secret | avec des serveurs distants | `make node-key` |
 | `NODE_ADMIN_USER` | — | non (`devops`) | utilisateur admin créé par Ansible |
@@ -44,7 +44,7 @@ porte aucun accès plateforme.
 
 | Nom | Où | Rôle |
 |---|---|---|
-| `INFRA_DEPLOY_TOKEN` | secret du repo de l'app | lance `deploy-app.yml` dans infra (`scripts/onboard-app.sh`) |
+| `INFRA_DEPLOY_TOKEN` | secret du repo de l'app | lance `deploy-app.yml` dans infra (posé par `onboard-app.yml`) |
 | secrets du manifest | environnements `<app>-<env>` **du repo infra** | valeurs propres à chaque environnement (`scripts/init-app-env.sh`) |
 
 Une app encore sur l'ancien `deploy.yml` réutilisable garde les secrets

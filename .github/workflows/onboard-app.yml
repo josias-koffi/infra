@@ -1,0 +1,119 @@
+# Plugs an app repo into the platform without anyone's .env: the same job as
+# scripts/onboard-app.sh, run from the Actions tab or by an agent.
+#
+#   gh workflow run onboard-app.yml -R josias-koffi/infra -f repository=owner/app
+#
+# It copies INFRA_DEPLOY_TOKEN to the app repo, creates the environments
+# <app>-<env> here, and lists the manifest `secrets:` still to be typed by a
+# human. It never invents a value: what a machine can create belongs in
+# `generate:`. Once per app; running it again is harmless.
+#
+# Needs, once: the secret INFRA_DEPLOY_TOKEN in this repo, and the deploy GitHub
+# App with Secrets: Read and write (docs/guides/deploy-github-app.md).
+name: Onboard app
+run-name: "onboard ${{ inputs.repository }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: App repository (owner/name)
+        required: true
+      manifest:
+        description: Path of the manifest in the app repo
+        default: .deploy/manifest.yaml
+
+permissions:
+  contents: read
+
+jobs:
+  repository:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.m.outputs.app }}
+      environments: ${{ steps.m.outputs.environments }}
+      required: ${{ steps.m.outputs.required }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: infra }
+      - id: owner
+        env: { REPO: "${{ inputs.repository }}" }
+        run: |
+          [[ $REPO =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]] || { echo "::error::repository must be owner/name"; exit 1; }
+          echo "name=${REPO%%/*}" >> "$GITHUB_OUTPUT"
+      - id: read-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.DEPLOY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          owner: ${{ steps.owner.outputs.name }}
+          repositories: ${{ inputs.repository }}
+          permission-contents: read
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.repository }}
+          token: ${{ steps.read-token.outputs.token }}
+          path: app
+      - run: pip install --quiet jsonschema pyyaml
+      - id: m
+        env: { MANIFEST: "app/${{ inputs.manifest }}" }
+        run: |
+          infra/scripts/validate-manifest.py "$MANIFEST"
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os, yaml
+          m = yaml.safe_load(open(os.environ["MANIFEST"]))
+          print("app=" + m["name"])
+          print("environments=" + json.dumps(list(m["environments"])))
+          print("required=" + json.dumps(m.get("secrets", [])))
+          PY
+          grep -qs dispatch-deploy.yml app/.github/workflows/*.y*ml ||
+            echo "::warning::No workflow of the app calls dispatch-deploy.yml: copy templates/app-deploy.yml"
+      # Asked for separately: only this step can write, and only to this repo.
+      - id: secrets-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.DEPLOY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
+          owner: ${{ steps.owner.outputs.name }}
+          repositories: ${{ inputs.repository }}
+          permission-secrets: write
+      - name: Copy INFRA_DEPLOY_TOKEN to the app repo
+        env:
+          GH_TOKEN: ${{ steps.secrets-token.outputs.token }}
+          REPO: ${{ inputs.repository }}
+          TOKEN: ${{ secrets.INFRA_DEPLOY_TOKEN }}
+        run: |
+          [ -n "$TOKEN" ] || { echo "::error::INFRA_DEPLOY_TOKEN is not set in this repo (docs/reference/configuration.md)"; exit 1; }
+          printf '%s' "$TOKEN" | gh secret set INFRA_DEPLOY_TOKEN -R "$REPO"
+
+  # Naming an environment creates it, and gives the job its secrets: no admin
+  # token is needed to create it nor to see which ones are missing.
+  environment:
+    needs: repository
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(needs.repository.outputs.environments) }}
+    environment:
+      name: ${{ needs.repository.outputs.app }}-${{ matrix.environment }}
+      deployment: false
+    steps:
+      - name: Required secrets
+        env:
+          REQUIRED: ${{ needs.repository.outputs.required }}
+          SECRETS_JSON: ${{ toJSON(secrets) }}
+          NAME: ${{ needs.repository.outputs.app }}-${{ matrix.environment }}
+          SETTINGS: ${{ github.server_url }}/${{ github.repository }}/settings/environments
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          have = json.loads(os.environ["SECRETS_JSON"])
+          missing = [s for s in json.loads(os.environ["REQUIRED"]) if not have.get(s)]
+          name, url = os.environ["NAME"], os.environ["SETTINGS"]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(f"**{name}**: " + (f"[to fill in]({url}): " + ", ".join(f"`{s}`" for s in missing) if missing else "ready") + "\n")
+          if missing:
+              sys.exit(f"::error::{name}: missing {', '.join(missing)} ({url})")
+          print(f"{name}: ready")
+          PY
