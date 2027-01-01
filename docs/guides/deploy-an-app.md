@@ -51,13 +51,26 @@ Toutes les clés sont décrites dans la [référence du manifest](../reference/m
 
 ## 2. Brancher le repo, une fois
 
-Depuis infra :
+Sans `.env`, depuis l'onglet Actions (*Onboard app*) ou un terminal :
+
+```bash
+gh workflow run onboard-app.yml -R <owner>/infra -f repository=<owner>/<app>
+```
+
+Le workflow pose `INFRA_DEPLOY_TOKEN` dans le repo de l'app, crée les
+environnements `<app>-<env>` dans infra et échoue en listant les `secrets:` du
+manifest qui manquent encore, avec le lien pour les saisir. Il n'invente aucune
+valeur : ce qu'une machine peut créer va dans `generate:`. À relancer sans
+risque. Le workflow de déploiement de l'app reste à copier depuis
+[`templates/app-deploy.yml`](../../templates/app-deploy.yml).
+
+Ou depuis un poste qui a le `.env` d'infra :
 
 ```bash
 scripts/onboard-app.sh <owner>/<app> ../<app>     # chemin du checkout de l'app
 ```
 
-Il pose le **seul** secret du repo de l'app, `INFRA_DEPLOY_TOKEN`, crée les
+Ce script pose le **seul** secret du repo de l'app, `INFRA_DEPLOY_TOKEN`, crée les
 environnements `<app>-staging` / `<app>-production` dans **infra** et demande
 les secrets qu'un humain doit fournir (`secrets:` / `optionalSecrets:` du
 manifest). Si l'app n'a pas encore de workflow, il copie

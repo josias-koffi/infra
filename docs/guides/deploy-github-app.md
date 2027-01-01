@@ -5,6 +5,8 @@ Les repos d'apps sont répartis sur plusieurs comptes GitHub, et un token
 fine-grained ne couvre qu'un compte : la lecture passe donc par une GitHub App,
 installée sur chaque compte. Chaque run en tire un jeton valable une heure,
 limité au repo déployé et à *Contents: Read*. Aucun token à renouveler.
+`onboard-app.yml` demande un second jeton, limité à *Secrets: Write* sur le repo
+à brancher, pour y poser `INFRA_DEPLOY_TOKEN`.
 
 ## Créer l'app (une fois)
 
@@ -13,7 +15,9 @@ limité au repo déployé et à *Contents: Read*. Aucun token à renouveler.
    - Nom : libre (unique sur GitHub), Homepage URL : l'URL du repo `infra`.
    - *Webhook* : décocher *Active*.
    - *Repository permissions* : *Contents → Read-only* (*Metadata → Read-only*
-     vient avec). Rien d'autre.
+     vient avec) et *Secrets → Read and write* (pour `onboard-app.yml`). Rien
+     d'autre. Sur une app déjà créée, chaque compte doit ensuite accepter la
+     nouvelle permission (*Settings → Applications → l'app → Review request*).
    - *Where can this GitHub App be installed?* : **Any account**, sinon elle ne
      s'installe pas sur les autres comptes. Elle ne lit que les repos où elle
      est installée.
