@@ -10,6 +10,10 @@
 #
 # Needs, once: the secret INFRA_DEPLOY_TOKEN in this repo, and the deploy GitHub
 # App with Secrets: Read and write (docs/guides/deploy-github-app.md).
+#
+# A run that ends at once as `action_required`: GitHub holds it because the last
+# commit on this file comes from an account that is not a collaborator of this
+# repo. Approve the run, or have a collaborator commit the file.
 name: Onboard app
 run-name: "onboard ${{ inputs.repository }}"
 
